@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ZeroHour Chat v1.2</title>
+<style>html,body,iframe{margin:0;padding:0;width:100%;height:100%;border:none;overflow:hidden;}</style>
+</head>
+<body>
+<iframe id="app" src="chat.html"></iframe>
+<script src="https://jsdelivr.net"></script>
+<script>
+const gun = Gun([
+  'https://herokuapp.com',
+  'https://peer.ooo',
+  'https://wallie.io'
+]);
+const room = gun.get('zerohour-chat-v12-live-sync-99182');
+const isSessionKey = (k) => /current|session|logged|activeuser|auth|me$/i.test(k);
+let applyingRemote = false;
+
+document.getElementById('app').onload = function() {
+  const win = this.contentWindow;
+  const ls = win.localStorage;
+  const origSetItem = ls.setItem.bind(ls);
+
+  ls.setItem = function(key, value) {
+    origSetItem(key, value);
+    if (!applyingRemote && !isSessionKey(key) && typeof value === 'string') {
+      room.get(key).put({ val: value, ts: Date.now() });
+    }
+  };
+
+  for (let i = 0; i < ls.length; i++) {
+    const k = ls.key(i);
+    if (k && !isSessionKey(k)) {
+      room.get(k).once((data) => {
+        if (!data || !data.val) room.get(k).put({ val: ls.getItem(k), ts: Date.now() });
+      });
+    }
+  }
+
+  room.map().on((data, key) => {
+    if (!data || typeof data.val !== 'string' || isSessionKey(key)) return;
+    if (ls.getItem(key) !== data.val) {
+      applyingRemote = true;
+      origSetItem(key, data.val);
+      applyingRemote = false;
+      try {
+        if (typeof win.load === 'function') win.load();
+        if (typeof win.render === 'function') win.render();
+      } catch (e) {}
+    }
+  });
+};
+</script>
+</body>
+</html>
