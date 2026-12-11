@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ZeroHour Chat v1.2</title>
+</head>
+<body style="margin:0;background:#0a0a0f;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;">
+<div>Loading ZeroHour Chat...</div>
+<script>
+fetch('chat.html?t=' + Date.now()).then(r => r.text()).then(html => {
+  const t = Date.now();
+  const tags = '<scr' + 'ipt src="' + atob('aHR0cHM6Ly9jZG4uanNkZWxpdnIubmV0L25wbS9tcXR0L2Rpc3QvbXF0dC5taW4uanM=') + '"></scr' + 'ipt>\n' +
+               '<scr' + 'ipt src="sync.js?t=' + t + '"></scr' + 'ipt>';
+  html = html.replace('</body>', tags + '\n</body>');
+  document.open();
+  document.write(html);
+  document.close();
+});
+</script>
+</body>
+</html>
