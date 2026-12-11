@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ZeroHour Chat v1.2</title>
+</head>
+<body style="margin:0;background:#0a0a0f;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;">
+<div id="loading">Connecting to ZeroHour Live Network...</div>
+<script>
+const MQTT_CDN = atob('aHR0cHM6Ly91bnBrZy5jb20vbXF0dC9kaXN0L21xdHQubWluLmpz');
+const BROKER = atob('d3NzOi8vYnJva2VyLmVtcXguaW86ODA4NC9tcXR0');
+const TOPIC = 'zerohour/v12/global/sync/99182';
+
+const s = document.createElement('script');
+s.src = MQTT_CDN;
+s.onload = async () => {
+  const res = await fetch('chat.html?t=' + Date.now());
+  let html = await res.text();
+
+  const liveBridge = `
+<script>
+(function() {
+  const BROKER_URL = "${BROKER}";
+  const SYNC_TOPIC = "${TOPIC}";
+  const isSessionKey = (k) => /current|session|logged|activeuser|auth|me$/i.test(k);
+  let applying = false;
+  let lastSnapshot = {};
+
+  function deepMerge(a, b) {
+    if (Array.isArray(a) && Array.isArray(b)) {
+      const out = [...a];
+      const seen = new Set(out.map(x => typeof x === 'object' ? (x.id || x.username || x.name || JSON.stringify(x)) : x));
+      for (const item of b) {
+        const key = typeof item === 'object' ? (item.id || item.username || item.name || JSON.stringify(item)) : item;
+        if (!seen.has(key)) { seen.add(key); out.push(item); }
+        else if (typeof item === 'object' && item) {
+          const idx = out.findIndex(x => typeof x === 'object' && (x.id || x.username || x.name) === key);
+          if (idx !== -1) out[idx] = { ...out[idx], ...item };
+        }
+      }
+      return out;
+    }
+    if (a && b && typeof a === 'object' && typeof b === 'object') {
+      const out = { ...a };
+      for (const k of Object.keys(b)) out[k] = k in out ? deepMerge(out[k], b[k]) : b[k];
+      return out;
+    }
+    return b;
+  }
+
+  const client = mqtt.connect(BROKER_URL, { clientId: 'zh_' + Math.random().toString(16).slice(2, 10) });
+  const origSet = localStorage.setItem.bind(localStorage);
+
+  function broadcastState() {
+    const dump = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && !isSessionKey(k)) dump[k] = localStorage.getItem(k);
+    }
+    const raw = JSON.stringify(dump);
+    if (raw !== lastSnapshot.all && Object.keys(dump).length > 0) {
+      lastSnapshot.all = raw;
+      client.publish(SYNC_TOPIC, raw, { retain: true, qos: 1 });
+    }
+  }
+
+  localStorage.setItem = function(k, v) {
+    origSet(k, v);
+    if (!applying && !isSessionKey(k)) broadcastState();
+  };
+
+  // Unlock No Rank users automatically
+  const origAlert = window.alert.bind(window);
+  window.alert = function(m) { if (typeof m === 'string' && /rank/i.test(m)) return; return origAlert(m); };
+  setInterval(() => {
+    document.querySelectorAll('input, textarea, button').forEach(el => {
+      if (el.disabled && !/lock|admin|dev|mod/i.test(el.id + el.className)) el.disabled = false;
+    });
+    if (typeof state !== 'undefined' && state && Array.isArray(state.channels)) {
+      state.channels.forEach(c => {
+        if (/general/i.test(c.id || c.name || '')) { c.minRank = 0; c.rank = 0; c.reqRank = 0; c.locked = false; }
+      });
+    }
+  }, 400);
+
+  client.on('connect', () => {
+    client.subscribe(SYNC_TOPIC);
+    setTimeout(broadcastState, 1000);
+  });
+
+  client.on('message', (topic, message) => {
+    try {
+      const incoming = JSON.parse(message.toString());
+      let changed = false;
+      applying = true;
+      for (const k of Object.keys(incoming)) {
+        if (isSessionKey(k)) continue;
+        const cur = localStorage.getItem(k);
+        let merged = incoming[k];
+        if (cur) {
+          try { merged = JSON.stringify(deepMerge(JSON.parse(cur), JSON.parse(incoming[k]))); } catch (e) {}
+        }
+        if (cur !== merged) {
+          origSet(k, merged);
+          changed = true;
+        }
+      }
+      applying = false;
+      if (changed) {
+        lastSnapshot.all = JSON.stringify(incoming);
+        if (typeof load === 'function') load();
+        if (typeof render === 'function') render();
+      }
+    } catch (e) { applying = false; }
+  });
+})();
+<\/script>`;
+
+  html = html.replace('</body>', liveBridge + '\n</body>');
+  document.open();
+  document.write(html);
+  document.close();
+};
+document.body.appendChild(s);
+</script>
+</body>
+</html>
